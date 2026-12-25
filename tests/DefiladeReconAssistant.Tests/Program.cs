@@ -343,24 +343,18 @@ RunTest("ScreenProbeService classifies green ground, glowing buildings, and curs
     AssertTrue(ScreenProbeService.ClassifyPatchPixels(new byte[48 * 48 * 4]) == GhostProbeResult.Unknown,
         "All-black patch must fall back to Unknown");
 
-    // Post-click placement diff verification + blocked diamond check
-    var beforePatch = MakeSolidPatch(125, 136, 82);
-    var samePatch = MakeSolidPatch(125, 136, 82);
-    AssertTrue(!ScreenProbeService.DidPlacementOccur(beforePatch, samePatch),
-        "Unchanged screen after click must report placement failed");
-
+    // Post-hold placement diamond active check
     var afterYellowDiamond = MakeSolidPatch(221, 204, 114);
-    AssertTrue(!ScreenProbeService.DidPlacementOccur(beforePatch, afterYellowDiamond),
-        "Blocked yellow diamond still visible after click must report placement failed");
+    AssertTrue(ScreenProbeService.IsPlacementDiamondStillActive(afterYellowDiamond),
+        "Yellow placement diamond still visible after HoldBeforeDeleteMs must be flagged as failed");
 
-    var placedPatch = MakeSolidPatch(125, 136, 82);
-    for (int p = 0; p < 180; p++)
-    {
-        int idx = p * 4;
-        placedPatch[idx] = 210; placedPatch[idx + 1] = 215; placedPatch[idx + 2] = 220;
-    }
-    AssertTrue(ScreenProbeService.DidPlacementOccur(beforePatch, placedPatch),
-        "Changed screen after click must report placement succeeded");
+    var afterGreenDiamond = MakeSolidPatch(138, 217, 160);
+    AssertTrue(ScreenProbeService.IsPlacementDiamondStillActive(afterGreenDiamond),
+        "Green placement diamond still visible after HoldBeforeDeleteMs must be flagged as failed");
+
+    var afterBasePlacedLitSand = MakeSolidPatch(208, 175, 132);
+    AssertTrue(!ScreenProbeService.IsPlacementDiamondStillActive(afterBasePlacedLitSand),
+        "Lit sand around a newly placed base must NOT flag placement diamond active (must proceed to Delete!)");
 
     // Bright lit buildable desert zone (228, 200, 148) must NOT be treated as blocked orange sand
     AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(228, 200, 148)) == GhostProbeResult.Unknown,
@@ -427,8 +421,8 @@ RunTest("ScreenMapSnapshot filters river & unbuildable brown sand during drag wh
 
     foreach (var pt in plan.Points)
     {
-        AssertTrue(pt.X < 900 || pt.X > 1040, $"Point ({pt.X}, {pt.Y}) landed in unbuildable river");
-        AssertTrue(pt.X <= 1380, $"Point ({pt.X}, {pt.Y}) landed in unbuildable brown sand");
+        AssertTrue(pt.X < 878 || pt.X > 1062, $"Point ({pt.X}, {pt.Y}) too close to unbuildable river edge");
+        AssertTrue(pt.X <= 1340, $"Point ({pt.X}, {pt.Y}) too close to unbuildable brown sand edge");
         AssertTrue(snapshot!.IsBuildable(pt.X, pt.Y), $"Point ({pt.X}, {pt.Y}) must be buildable");
     }
 });

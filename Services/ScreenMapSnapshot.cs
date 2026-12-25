@@ -157,6 +157,24 @@ public sealed class ScreenMapSnapshot
 
     public bool IsBuildable(double physicalX, double physicalY)
     {
+        if (!IsCoreBuildable(physicalX, physicalY, out bool isBuildingWireframe))
+            return false;
+
+        // City garrisonable buildings have narrow footprints; don't require extra open-ground margin around them
+        if (isBuildingWireframe)
+            return true;
+
+        // Require clearance around the base diamond (~24 px horizontal, ~18 px vertical)
+        // so bases are not placed right on cliff/river/border edges.
+        return IsCoreBuildable(physicalX - 24, physicalY, out _) &&
+               IsCoreBuildable(physicalX + 24, physicalY, out _) &&
+               IsCoreBuildable(physicalX, physicalY - 18, out _) &&
+               IsCoreBuildable(physicalX, physicalY + 18, out _);
+    }
+
+    private bool IsCoreBuildable(double physicalX, double physicalY, out bool isBuildingWireframe)
+    {
+        isBuildingWireframe = false;
         if (!_bounds.Contains(physicalX, physicalY))
             return false;
 
@@ -195,22 +213,26 @@ public sealed class ScreenMapSnapshot
             }
         }
 
-        if (blocked >= 140)
+        if (blocked >= 120)
             return false;
 
-        if (river >= 200 && greenSq < 250)
+        if (river >= 140 && greenSq < 250)
             return false;
 
-        if (brownSand >= 420 && greenSq < 60 && greenWire < 35 && greenGround < 160)
+        if (brownSand >= 280 && greenSq < 60 && greenWire < 35 && greenGround < 200)
             return false;
 
         double avgLum = cellCount > 0 ? lumSum / (double)cellCount : 0;
         int totalBrightGreen = greenSq + greenWire;
+        if (totalBrightGreen >= 70 && brownSand < 900)
+        {
+            isBuildingWireframe = true;
+            return true;
+        }
 
         return greenSq >= 80 ||
-               (totalBrightGreen >= 65 && brownSand < 900) ||
-               ((greenGround + greenWire) >= 340 && innerSand < 45) ||
-               (avgLum >= 165 && river < 160 && brownSand < 350);
+               ((greenGround + greenWire) >= 360 && innerSand < 25) ||
+               (avgLum >= 165 && river < 120 && brownSand < 260);
     }
 
     private static byte[]? CaptureScreenRectBgra(int x, int y, int width, int height)

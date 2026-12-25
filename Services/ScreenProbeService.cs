@@ -34,14 +34,18 @@ public sealed class ScreenProbeService
     }
 
     /// <summary>
-    /// Returns true if the patch contains a Gray (invalid terrain), Yellow (obstacle),
-    /// or Salmon-Red (enemy base nearby) placement diamond.
+    /// Returns true if a placement diamond (Gray, Yellow, Salmon-Red, or Mint-Green)
+    /// is still clearly visible on screen after HoldBeforeDeleteMs, indicating placement mode did not exit.
     /// </summary>
-    internal static bool ContainsBlockedDiamond(ReadOnlySpan<byte> bgra, int minPixels = 350)
+    internal static bool IsPlacementDiamondStillActive(ReadOnlySpan<byte> bgra)
     {
+        if (bgra.IsEmpty)
+            return false;
+
         int grayCount = 0;
         int yellowCount = 0;
         int redCount = 0;
+        int greenSquareCount = 0;
 
         for (int i = 0; i + 3 < bgra.Length; i += 4)
         {
@@ -50,44 +54,13 @@ public sealed class ScreenProbeService
             byte r = bgra[i + 2];
 
             ClassifyBlockedPixel(r, g, b, ref grayCount, ref yellowCount, ref redCount);
-        }
-
-        return grayCount >= minPixels || yellowCount >= minPixels || redCount >= minPixels;
-    }
-
-    /// <summary>
-    /// Verifies that clicking to place a base actually changed the screen around (X, Y)
-    /// and did not leave a blocked placement diamond active.
-    /// </summary>
-    internal static bool DidPlacementOccur(ReadOnlySpan<byte> beforeBgra, ReadOnlySpan<byte> afterBgra)
-    {
-        if (beforeBgra.IsEmpty || afterBgra.IsEmpty || beforeBgra.Length != afterBgra.Length)
-            return true;
-
-        if (ContainsBlockedDiamond(afterBgra, minPixels: 350))
-            return false;
-
-        int nonZeroBefore = 0;
-        int changedPixels = 0;
-
-        for (int i = 0; i + 3 < beforeBgra.Length; i += 4)
-        {
-            byte b1 = beforeBgra[i], g1 = beforeBgra[i + 1], r1 = beforeBgra[i + 2];
-            byte b2 = afterBgra[i], g2 = afterBgra[i + 1], r2 = afterBgra[i + 2];
-
-            if ((r1 | g1 | b1) != 0) nonZeroBefore++;
-
-            int diff = Math.Abs(r1 - r2) + Math.Abs(g1 - g2) + Math.Abs(b1 - b2);
-            if (diff >= 45)
+            if (g >= 180 && g - r >= 30 && g - b >= 18 && r >= 105)
             {
-                changedPixels++;
+                greenSquareCount++;
             }
         }
 
-        if (nonZeroBefore == 0)
-            return true;
-
-        return changedPixels >= 60;
+        return grayCount >= 450 || yellowCount >= 350 || redCount >= 350 || greenSquareCount >= 450;
     }
 
     internal static GhostProbeResult ClassifyPatchPixels(ReadOnlySpan<byte> bgra, int width = PatchSize, int height = PatchSize)

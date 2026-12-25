@@ -186,42 +186,25 @@ public sealed class ReconRunnerService
             }
         }
 
-        byte[]? beforeClickPatch = config.SmartPlacementCheck
-            ? _screenProbe.CapturePatch(placeX, placeY)
-            : null;
-
         // 3. Click target (X, Y) -> places base (on ground or inside garrisonable building)
         await _inputService.MoveAndLeftClickAsync(placeX, placeY, config.KeyPressHoldMs, ct)
             .ConfigureAwait(false);
 
-        // 4. Wait HoldBeforeDeleteMs (base illuminates map), verifying placement actually succeeded
-        if (config.SmartPlacementCheck && beforeClickPatch is not null)
-        {
-            int verifyWait = Math.Min(config.HoldBeforeDeleteMs, 80);
-            int remainingHold = Math.Max(0, config.HoldBeforeDeleteMs - verifyWait);
-            if (verifyWait > 0)
-            {
-                await Task.Delay(verifyWait, ct).ConfigureAwait(false);
-            }
+        // 4. Wait HoldBeforeDeleteMs (base illuminates map)
+        await Task.Delay(config.HoldBeforeDeleteMs, ct).ConfigureAwait(false);
 
-            byte[]? afterClickPatch = _screenProbe.CapturePatch(placeX, placeY);
-            if (afterClickPatch is not null && !ScreenProbeService.DidPlacementOccur(beforeClickPatch, afterClickPatch))
+        // Only skip Delete if a placement diamond is STILL visibly active (placement failed & mode did not exit).
+        // Never skip Delete on a placed base, otherwise the leftover base blocks surrounding placements.
+        if (config.SmartPlacementCheck)
+        {
+            byte[]? afterHoldPatch = _screenProbe.CapturePatch(placeX, placeY);
+            if (afterHoldPatch is not null && ScreenProbeService.IsPlacementDiamondStillActive(afterHoldPatch))
             {
-                // Base failed to place (e.g. cliff edge): cancel placement mode cleanly and mark red (Skipped)
                 await _inputService.RightClickCurrentPositionAsync(config.KeyPressHoldMs, ct)
                     .ConfigureAwait(false);
                 await Task.Delay(config.AfterDeleteDelayMs, ct).ConfigureAwait(false);
                 return false;
             }
-
-            if (remainingHold > 0)
-            {
-                await Task.Delay(remainingHold, ct).ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            await Task.Delay(config.HoldBeforeDeleteMs, ct).ConfigureAwait(false);
         }
 
         // 5. Ensure cursor is at (placeX, placeY) -> LMB click (selects placed base)
