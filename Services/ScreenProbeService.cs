@@ -148,7 +148,7 @@ public sealed class ScreenProbeService
                 {
                     greenGroundCount++;
                 }
-                else if (r >= 100 && r - g >= 20)
+                else if (r >= 100 && r - g >= 22 && r >= g * 1.24)
                 {
                     orangeSandCount++;
                     if (inner) innerSandCount++;

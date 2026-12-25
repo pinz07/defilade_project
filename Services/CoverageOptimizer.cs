@@ -21,7 +21,8 @@ public static class CoverageOptimizer
         double targetRx,
         double targetRy,
         AppConfig config,
-        ScreenRect? activeBounds = null)
+        ScreenRect? activeBounds = null,
+        ScreenMapSnapshot? mapSnapshot = null)
     {
         double baseRx = Math.Max(10.0, config.BaseRx);
         double baseRy = Math.Max(10.0, config.BaseRy);
@@ -47,21 +48,70 @@ public static class CoverageOptimizer
             return IsAllowedScreenPoint(sx, sy, config, safeBounds, exclusionRects);
         }
 
-        bool IsSingleBaseCover = shape == TargetAreaShape.Rectangle
+        bool IsCandidateScreenValid(double sx, double sy)
+        {
+            if (!IsAllowedScreenPoint(sx, sy, config, safeBounds, exclusionRects))
+                return false;
+
+            if (mapSnapshot is not null && config.SmartPlacementCheck && !mapSnapshot.IsBuildable(sx, sy))
+                return false;
+
+            return true;
+        }
+
+        bool TryResolveCandidateNorm(double nx, double ny, out double resolvedNx, out double resolvedNy)
+        {
+            double sx = Math.Round(targetCenter.X + nx);
+            double sy = Math.Round(targetCenter.Y + ny * yToScreen);
+            if (IsCandidateScreenValid(sx, sy))
+            {
+                resolvedNx = nx;
+                resolvedNy = ny;
+                return true;
+            }
+
+            if (mapSnapshot is not null && config.SmartPlacementCheck)
+            {
+                ReadOnlySpan<(double Dx, double Dy)> offsets =
+                [
+                    (0, -24), (24, 0), (0, 24), (-24, 0),
+                    (26, -26), (26, 26), (-26, 26), (-26, -26),
+                    (0, -56), (56, 0), (0, 56), (-56, 0)
+                ];
+
+                for (int i = 0; i < offsets.Length; i++)
+                {
+                    double cx = sx + offsets[i].Dx;
+                    double cy = sy + offsets[i].Dy;
+                    if (IsCandidateScreenValid(cx, cy))
+                    {
+                        resolvedNx = cx - targetCenter.X;
+                        resolvedNy = (cy - targetCenter.Y) * yToNorm;
+                        return true;
+                    }
+                }
+            }
+
+            resolvedNx = 0;
+            resolvedNy = 0;
+            return false;
+        }
+
+        bool isSingleBaseCover = shape == TargetAreaShape.Rectangle
             ? Math.Sqrt(targetRxNorm * targetRxNorm + targetRyNorm * targetRyNorm) <= rEff
             : Math.Max(targetRxNorm, targetRyNorm) <= rEff;
 
         List<NormPoint> bestNormCenters;
-        if (IsSingleBaseCover && IsAllowedNormPoint(0.0, 0.0))
+        if (isSingleBaseCover && TryResolveCandidateNorm(0.0, 0.0, out double singleX, out double singleY))
         {
-            bestNormCenters = [new NormPoint(0.0, 0.0)];
+            bestNormCenters = [new NormPoint(singleX, singleY)];
         }
         else
         {
             var controlPoints = GenerateControlPoints(targetRxNorm, targetRyNorm, shape, rEff, IsAllowedNormPoint);
             bestNormCenters = controlPoints.Count == 0
                 ? []
-                : FindOptimalHexCovering(controlPoints, targetRxNorm, targetRyNorm, shape, rEff, rCheckSq, IsAllowedNormPoint);
+                : FindOptimalHexCovering(controlPoints, targetRxNorm, targetRyNorm, shape, rEff, rCheckSq, TryResolveCandidateNorm);
         }
 
         var rawScreenPoints = new List<ScreenPoint>(bestNormCenters.Count);
@@ -304,6 +354,8 @@ public static class CoverageOptimizer
         return points;
     }
 
+    private delegate bool CandidateResolver(double nx, double ny, out double resolvedNx, out double resolvedNy);
+
     private static List<NormPoint> FindOptimalHexCovering(
         List<NormPoint> controlPoints,
         double targetRxNorm,
@@ -311,7 +363,7 @@ public static class CoverageOptimizer
         TargetAreaShape shape,
         double rEff,
         double rCheckSq,
-        Func<double, double, bool> isAllowedNormPoint)
+        CandidateResolver resolveCandidate)
     {
         int bestCovered = -1;
         int bestCount = int.MaxValue;
@@ -362,13 +414,13 @@ public static class CoverageOptimizer
                             if (Math.Abs(cx) > targetRxNorm + rEff || Math.Abs(cy) > targetRyNorm + rEff)
                                 continue;
 
-                            if (!isAllowedNormPoint(cx, cy)) continue;
+                            if (!resolveCandidate(cx, cy, out double rx, out double ry)) continue;
 
                             coveredScratch.Clear();
                             for (int p = 0; p < m; p++)
                             {
-                                double ddx = controlPoints[p].X - cx;
-                                double ddy = controlPoints[p].Y - cy;
+                                double ddx = controlPoints[p].X - rx;
+                                double ddy = controlPoints[p].Y - ry;
                                 if (ddx * ddx + ddy * ddy <= rCheckSq)
                                 {
                                     coveredScratch.Add(p);
@@ -384,10 +436,10 @@ public static class CoverageOptimizer
 
                             candidates.Add(new CandidateNode
                             {
-                                X = cx,
-                                Y = cy,
-                                DistSqFromCenter = cx * cx + cy * cy,
-                                InsideTarget = IsInsideTarget(cx, cy, targetRxNorm, targetRyNorm, shape),
+                                X = rx,
+                                Y = ry,
+                                DistSqFromCenter = rx * rx + ry * ry,
+                                InsideTarget = IsInsideTarget(rx, ry, targetRxNorm, targetRyNorm, shape),
                                 CoveredControlPoints = coveredScratch.ToArray(),
                                 Alive = true
                             });

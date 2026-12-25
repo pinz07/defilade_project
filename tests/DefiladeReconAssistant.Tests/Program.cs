@@ -362,9 +362,75 @@ RunTest("ScreenProbeService classifies green ground, glowing buildings, and curs
     AssertTrue(ScreenProbeService.DidPlacementOccur(beforePatch, placedPatch),
         "Changed screen after click must report placement succeeded");
 
+    // Bright lit buildable desert zone (228, 200, 148) must NOT be treated as blocked orange sand
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(228, 200, 148)) == GhostProbeResult.Unknown,
+        "Bright lit desert green-zone must not be classified as blocked sand");
+
     // Dark ambiguous fog/shadow returns Unknown (so spiral/click still attempts and verifies post-click)
     AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(52, 50, 45)) == GhostProbeResult.Unknown,
         "Dark ambiguous shadow must return Unknown");
+});
+
+// 10. ScreenMapSnapshot live drag pre-filtering: keeps fogged green & lit ground, filters river & brown sand
+RunTest("ScreenMapSnapshot filters river & unbuildable brown sand during drag while keeping fog & lit terrain", () =>
+{
+    int w = 1920, h = 1080;
+    var bounds = new ScreenRect(0, 0, w, h);
+    var bgra = new byte[w * h * 4];
+
+    // Left (x < 900): bright lit buildable terrain (228, 200, 148)
+    // Middle [900..1040]: unbuildable river (75, 186, 180)
+    // Right [1040..1360]: fogged green buildable terrain (130, 140, 91)
+    // Far right (> 1360): unbuildable brown sand (143, 97, 57)
+    for (int y = 0; y < h; y++)
+    {
+        int row = y * w * 4;
+        for (int x = 0; x < w; x++)
+        {
+            int idx = row + x * 4;
+            if (x < 900)
+            {
+                bgra[idx] = 148; bgra[idx + 1] = 200; bgra[idx + 2] = 228; bgra[idx + 3] = 255;
+            }
+            else if (x <= 1040)
+            {
+                bgra[idx] = 180; bgra[idx + 1] = 186; bgra[idx + 2] = 75; bgra[idx + 3] = 255;
+            }
+            else if (x <= 1360)
+            {
+                bgra[idx] = 91; bgra[idx + 1] = 140; bgra[idx + 2] = 130; bgra[idx + 3] = 255;
+            }
+            else
+            {
+                bgra[idx] = 57; bgra[idx + 1] = 97; bgra[idx + 2] = 143; bgra[idx + 3] = 255;
+            }
+        }
+    }
+
+    var sw = Stopwatch.StartNew();
+    var snapshot = ScreenMapSnapshot.FromBgraBuffer(bounds, bgra);
+    AssertTrue(snapshot is not null, "Valid buildable map must produce non-null snapshot");
+
+    var cfg = new AppConfig
+    {
+        MenuX = 1613, MenuY = 464, BaseRx = 130, BaseRy = 75,
+        OverlapPercent = 10, ExcludeGameHud = true, SmartPlacementCheck = true
+    };
+    var plan = CoverageOptimizer.BuildPlan(new ScreenPoint(970, 540), 520, 300, cfg, bounds, snapshot);
+    sw.Stop();
+    Console.WriteLine($"    LiveFilter+Plan: points={plan.Points.Count}, elapsed={sw.ElapsedMilliseconds} ms");
+
+    AssertTrue(plan.Points.Count > 5, "Expected bases on both lit left and green-fog right banks");
+    bool hasLeft = plan.Points.Any(p => p.X < 900);
+    bool hasRight = plan.Points.Any(p => p.X > 1040 && p.X <= 1360);
+    AssertTrue(hasLeft && hasRight, "Should place bases on both lit ground and green fog ground");
+
+    foreach (var pt in plan.Points)
+    {
+        AssertTrue(pt.X < 900 || pt.X > 1040, $"Point ({pt.X}, {pt.Y}) landed in unbuildable river");
+        AssertTrue(pt.X <= 1380, $"Point ({pt.X}, {pt.Y}) landed in unbuildable brown sand");
+        AssertTrue(snapshot!.IsBuildable(pt.X, pt.Y), $"Point ({pt.X}, {pt.Y}) must be buildable");
+    }
 });
 
 Console.WriteLine($"\nAll {passed} tests passed!");

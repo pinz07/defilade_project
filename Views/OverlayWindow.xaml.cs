@@ -19,6 +19,7 @@ public partial class OverlayWindow : Window
 
     private AppConfig _config = new();
     private ScreenRect _activeMonitorBounds;
+    private ScreenMapSnapshot? _mapSnapshot;
     private ScreenPoint _dragCenterPhysical;
     private bool _isDragging;
     private IntPtr _previousForegroundHwnd;
@@ -134,6 +135,7 @@ public partial class OverlayWindow : Window
 
     public void HideAndClear()
     {
+        _mapSnapshot = null;
         ResetInteractionState();
         CanvasOverlay.Mode = AppMode.Ready;
         SetInteractiveState(interactive: false);
@@ -261,6 +263,11 @@ public partial class OverlayWindow : Window
         if (CanvasOverlay.Mode is AppMode.SelectingArea or AppMode.AwaitingConfirmation)
         {
             e.Handled = true;
+            // Capture buildable green-zone snapshot right when user starts dragging (game overlay is already fully rendered)
+            if (_mapSnapshot is null && _config.SmartPlacementCheck)
+            {
+                _mapSnapshot = ScreenMapSnapshot.CaptureMonitor(_activeMonitorBounds);
+            }
             CanvasOverlay.Mode = AppMode.SelectingArea;
             _dragCenterPhysical = physPt;
             _isDragging = true;
@@ -431,6 +438,7 @@ public partial class OverlayWindow : Window
             targetRx,
             targetRy,
             _config,
-            _activeMonitorBounds);
+            _activeMonitorBounds,
+            _mapSnapshot);
     }
 }

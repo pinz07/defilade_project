@@ -254,7 +254,9 @@ public sealed class OverlayCanvasElement : FrameworkElement
         if (Mode == AppMode.SelectingArea && IsDraggingArea && HasCursor)
         {
             Point cursorDip = MonitorHelper.PhysicalScreenToDip(OwnerOverlay, CursorPhysical);
-            string info = $"Баз: {plan.Points.Count}  |  Оценка времени: ~{plan.EstimatedDurationSeconds:F1} сек";
+            string info = plan.Points.Count == 0
+                ? "Баз: 0  |  Нет доступных мест для постройки"
+                : $"Баз: {plan.Points.Count}  |  Оценка времени: ~{plan.EstimatedDurationSeconds:F1} сек";
             DrawCursorBadge(dc, cursorDip, info);
         }
     }
