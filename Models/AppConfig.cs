@@ -60,6 +60,12 @@ public sealed class AppConfig
     public bool ExcludeGameHud { get; set; } = true;
 
     /// <summary>
+    /// Detect blocked placement indicators (gray/yellow/red diamonds, river, unbuildable roads),
+    /// search nearby spiral offsets, and mark failed points red without breaking the loop.
+    /// </summary>
+    public bool SmartPlacementCheck { get; set; } = true;
+
+    /// <summary>
     /// Main window opacity in percent (35..100).
     /// </summary>
     public int WindowOpacityPercent { get; set; } = 85;
@@ -93,6 +99,7 @@ public sealed class AppConfig
         SelectHotkeyVk = SelectHotkeyVk,
         StopHotkeyVk = StopHotkeyVk,
         ExcludeGameHud = ExcludeGameHud,
+        SmartPlacementCheck = SmartPlacementCheck,
         WindowOpacityPercent = WindowOpacityPercent
     };
 }

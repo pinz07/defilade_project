@@ -22,14 +22,15 @@ public enum PlacementStatus
     Pending,
     Active,
     Completed,
+    Skipped,
     Cancelled
 }
 
 public sealed class PlacementPoint
 {
     public int Index { get; init; }
-    public double X { get; init; }
-    public double Y { get; init; }
+    public double X { get; set; }
+    public double Y { get; set; }
     public PlacementStatus Status { get; set; } = PlacementStatus.Pending;
 }
 

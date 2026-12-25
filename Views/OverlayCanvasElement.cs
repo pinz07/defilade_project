@@ -14,11 +14,14 @@ public sealed class OverlayCanvasElement : FrameworkElement
     private static readonly Brush PendingFillBrush = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
     private static readonly Pen PendingBorderPen = CreateFrozenPen(Color.FromArgb(165, 125, 211, 252), 1.3);
 
-    private static readonly Brush ActiveFillBrush = new SolidColorBrush(Color.FromArgb(58, 251, 191, 36));
+    private static readonly Brush ActiveFillBrush = new SolidColorBrush(Color.FromArgb(24, 251, 191, 36));
     private static readonly Pen ActiveBorderPen = CreateFrozenPen(Color.FromArgb(245, 251, 191, 36), 2.5);
 
     private static readonly Brush CompletedFillBrush = new SolidColorBrush(Color.FromArgb(28, 34, 197, 94));
     private static readonly Pen CompletedBorderPen = CreateFrozenPen(Color.FromArgb(170, 74, 222, 128), 1.4);
+
+    private static readonly Brush SkippedFillBrush = new SolidColorBrush(Color.FromArgb(10, 239, 68, 68));
+    private static readonly Pen SkippedBorderPen = CreateFrozenPen(Color.FromArgb(230, 239, 68, 68), 2.0, new DashStyle([5, 3], 0));
 
     private static readonly Brush CalibFillBrush = new SolidColorBrush(Color.FromArgb(42, 16, 185, 129));
     private static readonly Pen CalibBorderPen = CreateFrozenPen(Color.FromArgb(235, 52, 211, 153), 2.0);
@@ -36,6 +39,7 @@ public sealed class OverlayCanvasElement : FrameworkElement
     private static readonly Brush IndexBubblePendingBrush = new SolidColorBrush(Color.FromArgb(210, 15, 23, 42));
     private static readonly Brush IndexBubbleActiveBrush = new SolidColorBrush(Color.FromArgb(245, 245, 158, 11));
     private static readonly Brush IndexBubbleDoneBrush = new SolidColorBrush(Color.FromArgb(210, 22, 101, 52));
+    private static readonly Brush IndexBubbleSkippedBrush = new SolidColorBrush(Color.FromArgb(235, 220, 38, 38));
     private static readonly Pen IndexBubblePen = CreateFrozenPen(Color.FromArgb(220, 248, 250, 252), 1.0);
 
     private static readonly Typeface UiTypeface = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -47,12 +51,14 @@ public sealed class OverlayCanvasElement : FrameworkElement
         PendingFillBrush.Freeze();
         ActiveFillBrush.Freeze();
         CompletedFillBrush.Freeze();
+        SkippedFillBrush.Freeze();
         CalibFillBrush.Freeze();
         BadgeBgBrush.Freeze();
         BannerBgBrush.Freeze();
         IndexBubblePendingBrush.Freeze();
         IndexBubbleActiveBrush.Freeze();
         IndexBubbleDoneBrush.Freeze();
+        IndexBubbleSkippedBrush.Freeze();
     }
 
     private static Pen CreateFrozenPen(Color color, double thickness, DashStyle? dashStyle = null)
@@ -174,6 +180,7 @@ public sealed class OverlayCanvasElement : FrameworkElement
             {
                 PlacementStatus.Active => (ActiveFillBrush, ActiveBorderPen),
                 PlacementStatus.Completed => (CompletedFillBrush, CompletedBorderPen),
+                PlacementStatus.Skipped => (SkippedFillBrush, SkippedBorderPen),
                 _ => (PendingFillBrush, PendingBorderPen)
             };
 
@@ -196,30 +203,48 @@ public sealed class OverlayCanvasElement : FrameworkElement
             dc.DrawGeometry(null, RoutePen, geom);
         }
 
-        // Numbered base centers
+        // Numbered base centers (for Active point, keep center transparent so screen ghost probe stays unobstructed)
         double dpiScale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         for (int i = 0; i < plan.Points.Count; i++)
         {
             var pt = plan.Points[i];
-            Point cDip = dipCenters[i];
+            Point cDip = MonitorHelper.PhysicalScreenToDip(OwnerOverlay, new ScreenPoint(pt.X, pt.Y));
+
+            if (pt.Status == PlacementStatus.Active)
+            {
+                dc.DrawEllipse(null, ActiveBorderPen, cDip, 22, 22);
+
+                var ftActive = new FormattedText(
+                    pt.Index.ToString(CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    MonoTypeface,
+                    11,
+                    Brushes.Black,
+                    dpiScale);
+
+                Point badgePos = new(cDip.X, cDip.Y - 33);
+                dc.DrawEllipse(IndexBubbleActiveBrush, IndexBubblePen, badgePos, 11, 11);
+                dc.DrawText(ftActive, new Point(badgePos.X - ftActive.Width / 2.0, badgePos.Y - ftActive.Height / 2.0));
+                continue;
+            }
 
             Brush bubbleFill = pt.Status switch
             {
-                PlacementStatus.Active => IndexBubbleActiveBrush,
                 PlacementStatus.Completed => IndexBubbleDoneBrush,
+                PlacementStatus.Skipped => IndexBubbleSkippedBrush,
                 _ => IndexBubblePendingBrush
             };
 
-            double r = pt.Status == PlacementStatus.Active ? 11.5 : 9.5;
-            dc.DrawEllipse(bubbleFill, IndexBubblePen, cDip, r, r);
+            dc.DrawEllipse(bubbleFill, IndexBubblePen, cDip, 9.5, 9.5);
 
             var ft = new FormattedText(
                 pt.Index.ToString(CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 MonoTypeface,
-                pt.Status == PlacementStatus.Active ? 11 : 9.5,
-                pt.Status == PlacementStatus.Active ? Brushes.Black : Brushes.White,
+                9.5,
+                Brushes.White,
                 dpiScale);
 
             dc.DrawText(ft, new Point(cDip.X - ft.Width / 2.0, cDip.Y - ft.Height / 2.0));

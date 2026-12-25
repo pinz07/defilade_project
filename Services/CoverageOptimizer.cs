@@ -187,6 +187,16 @@ public static class CoverageOptimizer
         return (safeBounds, exclusions);
     }
 
+    public static bool IsAllowedPlacementScreenPoint(
+        double sx,
+        double sy,
+        AppConfig config,
+        ScreenRect? activeBounds)
+    {
+        var (safeBounds, exclusions) = BuildPlacementConstraints(config, activeBounds);
+        return IsAllowedScreenPoint(sx, sy, config, safeBounds, exclusions);
+    }
+
     private static bool IsAllowedScreenPoint(
         double sx,
         double sy,

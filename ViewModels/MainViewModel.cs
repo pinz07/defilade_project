@@ -399,6 +399,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool SmartPlacementCheck
+    {
+        get => _config.SmartPlacementCheck;
+        set
+        {
+            if (_config.SmartPlacementCheck != value)
+            {
+                _config.SmartPlacementCheck = value;
+                OnPropertyChanged();
+                SaveConfig();
+            }
+        }
+    }
+
     public string SelectHotkeyDisplay =>
         _isCapturingSelectHotkey ? "Нажмите клавишу..." : KeyNameHelper.FormatVk(_config.SelectHotkeyVk);
 
@@ -707,7 +721,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             _overlayWindow.HideAndClear();
             Mode = AppMode.Ready;
-            StatusText = $"Готов (выполнено {plan.Points.Count} баз)";
+            int completed = plan.Points.Count(p => p.Status == PlacementStatus.Completed);
+            int skipped = plan.Points.Count(p => p.Status == PlacementStatus.Skipped);
+            StatusText = skipped > 0
+                ? $"Готов ({completed} баз, пропущено: {skipped})"
+                : $"Готов (выполнено {completed} баз)";
         }
         catch (OperationCanceledException)
         {

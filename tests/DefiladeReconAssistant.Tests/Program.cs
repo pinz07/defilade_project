@@ -293,4 +293,78 @@ RunTest("Rectangle & FreeEllipse full coverage + negative overlap reduces count"
     AssertTrue(planEllipse.Points.Count > 0, "FreeEllipse plan must not be empty");
 });
 
+// 9. ScreenProbeService green buildability classifier (city sand/road/river vs green ground/buildings/cursor square)
+RunTest("ScreenProbeService classifies green ground, glowing buildings, and cursor square as Valid; sand/road/river as Blocked", () =>
+{
+    static byte[] MakeSolidPatch(byte r, byte g, byte b)
+    {
+        var buf = new byte[48 * 48 * 4];
+        for (int i = 0; i < buf.Length; i += 4)
+        {
+            buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = 255;
+        }
+        return buf;
+    }
+
+    static byte[] MakeBuildingWithGreenGlowPatch()
+    {
+        // Sunlit beige building wall + bright green 3D wireframe (~148 pixels)
+        var buf = MakeSolidPatch(172, 145, 115);
+        for (int p = 0; p < 140; p++)
+        {
+            int idx = (8 * 48 + (p % 35)) * 4 + (p / 35) * 48 * 4;
+            buf[idx] = 140; buf[idx + 1] = 200; buf[idx + 2] = 135; buf[idx + 3] = 255;
+        }
+        return buf;
+    }
+
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(143, 97, 57)) == GhostProbeResult.Blocked,
+        "Unbuildable desert sand must be Blocked");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(114, 75, 46)) == GhostProbeResult.Blocked,
+        "Unbuildable city dirt road must be Blocked");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(75, 186, 180)) == GhostProbeResult.Blocked,
+        "River water must be Blocked");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(187, 187, 191)) == GhostProbeResult.Blocked,
+        "Gray invalid-terrain diamond must be Blocked");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(221, 204, 114)) == GhostProbeResult.Blocked,
+        "Yellow obstacle diamond must be Blocked");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(224, 135, 117)) == GhostProbeResult.Blocked,
+        "Salmon-red enemy-base diamond must be Blocked");
+
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(138, 217, 160)) == GhostProbeResult.Valid,
+        "City mint-green cursor square must be Valid");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(144, 210, 185)) == GhostProbeResult.Valid,
+        "Grassland mint-green cursor square must be Valid");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(125, 136, 82)) == GhostProbeResult.Valid,
+        "Green-tinted buildable ground must be Valid");
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeBuildingWithGreenGlowPatch()) == GhostProbeResult.Valid,
+        "Garrisonable building with green wireframe must be Valid");
+
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(new byte[48 * 48 * 4]) == GhostProbeResult.Unknown,
+        "All-black patch must fall back to Unknown");
+
+    // Post-click placement diff verification + blocked diamond check
+    var beforePatch = MakeSolidPatch(125, 136, 82);
+    var samePatch = MakeSolidPatch(125, 136, 82);
+    AssertTrue(!ScreenProbeService.DidPlacementOccur(beforePatch, samePatch),
+        "Unchanged screen after click must report placement failed");
+
+    var afterYellowDiamond = MakeSolidPatch(221, 204, 114);
+    AssertTrue(!ScreenProbeService.DidPlacementOccur(beforePatch, afterYellowDiamond),
+        "Blocked yellow diamond still visible after click must report placement failed");
+
+    var placedPatch = MakeSolidPatch(125, 136, 82);
+    for (int p = 0; p < 180; p++)
+    {
+        int idx = p * 4;
+        placedPatch[idx] = 210; placedPatch[idx + 1] = 215; placedPatch[idx + 2] = 220;
+    }
+    AssertTrue(ScreenProbeService.DidPlacementOccur(beforePatch, placedPatch),
+        "Changed screen after click must report placement succeeded");
+
+    // Dark ambiguous fog/shadow returns Unknown (so spiral/click still attempts and verifies post-click)
+    AssertTrue(ScreenProbeService.ClassifyPatchPixels(MakeSolidPatch(52, 50, 45)) == GhostProbeResult.Unknown,
+        "Dark ambiguous shadow must return Unknown");
+});
+
 Console.WriteLine($"\nAll {passed} tests passed!");
